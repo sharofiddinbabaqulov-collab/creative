@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STUDIO NULL — Signal Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+
+/* =========================================================
+   TOKENS
+   ========================================================= */
+:root{
+  --bg:            #050506;
+  --bg-panel:      #0c0d0e;
+  --bg-panel-2:    #101214;
+  --phosphor:      #35ffa0;
+  --phosphor-dim:  #14512f;
+  --amber:         #ffb000;
+  --amber-dim:     #6b4a06;
+  --red:           #ff3b3b;
+  --text:          #e9e7dd;
+  --text-dim:      #8b8d86;
+  --text-faint:    #4d4f4a;
+  --line:          #23251f;
+
+  --f-display: 'Space Mono', monospace;
+  --f-mono:    'IBM Plex Mono', monospace;
+  --f-body:    'Inter', sans-serif;
+
+  --ease: cubic-bezier(.16,.84,.44,1);
+}
+
+*{ margin:0; padding:0; box-sizing:border-box; }
+
+html{ scroll-behavior:smooth; }
+
+body{
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--f-body);
+  font-weight: 300;
+  overflow-x: hidden;
+  cursor: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection{ background: var(--phosphor); color:#000; }
+
+a{ color:inherit; text-decoration:none; }
+
+img, svg{ display:block; max-width:100%; }
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce){
+  *{ animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important; }
+}
+
+/* re-enable native cursor for touch/coarse pointers */
+@media (pointer:coarse){
+  body{ cursor:auto; }
+  .cursor-dot, .cursor-ring{ display:none; }
+}
+
+/* =========================================================
+   AMBIENT OVERLAYS — scanlines / vignette / grain
+   ========================================================= */
+.scanlines{
+  position:fixed; inset:0; pointer-events:none; z-index:9990;
+  background:repeating-linear-gradient(
+    to bottom,
+    rgba(255,255,255,.035) 0px,
+    rgba(255,255,255,.035) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  mix-blend-mode: overlay;
+}
+
+.vignette{
+  position:fixed; inset:0; pointer-events:none; z-index:9989;
+  background: radial-gradient(ellipse at center, transparent 45%, rgba(0,0,0,.65) 100%);
+}
+
+#noise-canvas{
+  position:fixed; inset:0; pointer-events:none; z-index:9991;
+  opacity:.05; mix-blend-mode: overlay;
+}
+
+.flicker{
+  position:fixed; inset:0; pointer-events:none; z-index:9988;
+  background: rgba(53,255,160,0.02);
+  animation: flicker 6.2s infinite;
+}
+@keyframes flicker{
+  0%,19%,21%,23%,25%,54%,56%,100%{ opacity:1; }
+  20%,24%,55%{ opacity:.4; }
+}
+
+/* =========================================================
+   CUSTOM CURSOR
+   ========================================================= */
+.cursor-dot{
+  position:fixed; top:0; left:0; width:6px; height:6px; border-radius:50%;
+  background: var(--phosphor); z-index:9999; pointer-events:none;
+  transform: translate(-50%,-50%);
+  box-shadow: 0 0 8px var(--phosphor);
+}
+.cursor-ring{
+  position:fixed; top:0; left:0; width:34px; height:34px; border-radius:50%;
+  border:1px solid var(--phosphor); z-index:9998; pointer-events:none;
+  transform: translate(-50%,-50%);
+  transition: width .25s var(--ease), height .25s var(--ease), border-color .25s var(--ease), background .25s var(--ease);
+}
+.cursor-ring.hover{
+  width:64px; height:64px; background: rgba(53,255,160,.08); border-color:var(--amber);
+}
+.cursor-ring::after{
+  content:''; position:absolute; inset:0; margin:auto; width:2px; height:2px;
+}
+
+/* =========================================================
+   LAYOUT PRIMITIVES
+   ========================================================= */
+.wrap{ max-width:1180px; margin:0 auto; padding:0 32px; }
+section{ position:relative; }
+
+.eyebrow{
+  font-family: var(--f-mono); font-size:12px; letter-spacing:.22em;
+  color: var(--phosphor); text-transform:uppercase; display:flex; align-items:center; gap:10px;
+}
+.eyebrow::before{
+  content:''; width:8px; height:8px; background:var(--phosphor);
+  box-shadow:0 0 6px var(--phosphor); display:inline-block;
+  animation: blink 1.4s steps(1) infinite;
+}
+@keyframes blink{ 50%{ opacity:.15; } }
+
+h1,h2,h3{ font-family: var(--f-display); font-weight:700; line-height:1.05; letter-spacing:-.01em; }
+
+/* =========================================================
+   NAV — "channel selector"
+   ========================================================= */
+header{
+  position:fixed; top:0; left:0; right:0; z-index:500;
+  display:flex; align-items:center; justify-content:space-between;
+  padding:22px 32px; font-family:var(--f-mono); font-size:13px;
+  background: linear-gradient(to bottom, rgba(5,5,6,.92), transparent);
+  backdrop-filter: blur(2px);
+}
+.logo{
+  font-family: var(--f-display); font-weight:700; font-size:16px; letter-spacing:.05em;
+  display:flex; align-items:center; gap:8px;
+}
+.logo span{ color:var(--phosphor); }
+
+nav ul{ list-style:none; display:flex; gap:28px; }
+nav a{
+  color: var(--text-dim); position:relative; padding-bottom:2px;
+  transition: color .25s var(--ease);
+}
+nav a .ch{ color:var(--amber); margin-right:6px; }
+nav a::after{
+  content:''; position:absolute; left:0; bottom:-4px; width:0; height:1px;
+  background: var(--phosphor); transition: width .3s var(--ease);
+}
+nav a:hover{ color: var(--text); }
+nav a:hover::after{ width:100%; }
+
+.rec-tag{
+  display:flex; align-items:center; gap:8px; color:var(--red); font-size:11px; letter-spacing:.15em;
+}
+.rec-dot{
+  width:8px; height:8px; border-radius:50%; background:var(--red);
+  animation: blink 1s steps(1) infinite; box-shadow:0 0 8px var(--red);
+}
+
+/* =========================================================
+   HERO
+   ========================================================= */
+.hero{
+  min-height:100vh; display:flex; flex-direction:column; justify-content:center;
+  padding-top:120px; position:relative; overflow:hidden;
+}
+
+.boot-log{
+  font-family: var(--f-mono); font-size:12px; color: var(--phosphor-dim);
+  max-width:520px; margin-bottom:28px; line-height:1.7; min-height:120px;
+}
+.boot-log .ok{ color:var(--phosphor); }
+.boot-log .cursor-blink{
+  display:inline-block; width:7px; height:14px; background:var(--phosphor);
+  vertical-align:middle; animation: blink .8s steps(1) infinite;
+}
+
+.hero-title{
+  font-size: clamp(52px, 9vw, 118px);
+  text-transform:uppercase;
+  position:relative;
+  color: var(--text);
+}
+.hero-title .glitch-wrap{ position:relative; display:inline-block; }
+.hero-title .glitch-wrap::before,
+.hero-title .glitch-wrap::after{
+  content: attr(data-text); position:absolute; top:0; left:0; width:100%;
+  overflow:hidden; color:var(--text); background:var(--bg); opacity:0;
+}
+.hero-title .glitch-wrap.glitching::before{
+  opacity:.9; color: var(--red); left:2px; animation: glitch-1 .28s steps(2) 2;
+  mix-blend-mode: screen;
+}
+.hero-title .glitch-wrap.glitching::after{
+  opacity:.9; color: var(--phosphor); left:-2px; animation: glitch-2 .28s steps(2) 2;
+  mix-blend-mode: screen;
+}
+@keyframes glitch-1{ 0%{ clip-path: inset(10% 0 60% 0);} 50%{ clip-path: inset(70% 0 5% 0);} 100%{ clip-path: inset(30% 0 40% 0);} }
+@keyframes glitch-2{ 0%{ clip-path: inset(60% 0 5% 0);} 50%{ clip-path: inset(5% 0 70% 0);} 100%{ clip-path: inset(40% 0 20% 0);} }
+
+.hero-sub{
+  margin-top:26px; max-width:560px; font-size:16px; line-height:1.75; color:var(--text-dim);
+  font-weight:300;
+}
+.hero-sub strong{ color:var(--text); font-weight:500; }
+
+.hero-meta{
+  margin-top:56px; display:flex; gap:48px; font-family:var(--f-mono); font-size:11px;
+  color: var(--text-faint); letter-spacing:.1em; flex-wrap:wrap;
+}
+.hero-meta div span{ display:block; color:var(--text); font-size:13px; margin-top:6px; letter-spacing:0; }
+
+.scroll-hint{
+  position:absolute; bottom:36px; left:32px; font-family:var(--f-mono); font-size:11px;
+  color:var(--text-faint); display:flex; align-items:center; gap:10px;
+}
+.scroll-hint .bar{ width:1px; height:34px; background:var(--text-faint); position:relative; overflow:hidden; }
+.scroll-hint .bar::after{
+  content:''; position:absolute; top:-34px; left:0; width:100%; height:34px; background:var(--phosphor);
+  animation: scrollbar 1.8s var(--ease) infinite;
+}
+@keyframes scrollbar{ to{ top:34px; } }
+
+/* oscilloscope canvas behind hero */
+#osc-canvas{
+  position:absolute; right:-5%; top:8%; width:60%; height:70%; opacity:.5; pointer-events:none;
+}
+
+/* =========================================================
+   SECTION HEADERS (shared)
+   ========================================================= */
+.sec-head{
+  display:flex; align-items:flex-end; justify-content:space-between; gap:24px;
+  padding: 120px 0 56px; border-bottom:1px solid var(--line); flex-wrap:wrap;
+}
+.sec-head h2{ font-size: clamp(32px,4.2vw,52px); text-transform:uppercase; margin-top:14px; }
+.sec-head p{ max-width:340px; color:var(--text-dim); font-size:14px; line-height:1.7; }
+
+/* reveal-on-scroll base */
+.reveal{ opacity:0; transform: translateY(28px); transition: opacity .8s var(--ease), transform .8s var(--ease); }
+.reveal.in{ opacity:1; transform:none; }
+
+/* =========================================================
+   WORK / "TRANSMISSIONS"
+   ========================================================= */
+.grid-work{
+  display:grid; grid-template-columns: repeat(2, 1fr); gap:1px; background:var(--line);
+  border:1px solid var(--line); margin-bottom:120px;
+}
+@media (max-width: 760px){ .grid-work{ grid-template-columns:1fr; } }
+
+.tx-card{
+  background: var(--bg-panel); padding:40px 36px; position:relative; overflow:hidden;
+  min-height:260px; display:flex; flex-direction:column; justify-content:space-between;
+  transition: background .3s var(--ease);
+}
+.tx-card::before{
+  content:''; position:absolute; inset:0; opacity:0; transition:opacity .3s var(--ease);
+  background: repeating-linear-gradient( to bottom, rgba(53,255,160,.06) 0px, rgba(53,255,160,.06) 1px, transparent 1px, transparent 3px);
+  pointer-events:none;
+}
+.tx-card:hover{ background: var(--bg-panel-2); }
+.tx-card:hover::before{ opacity:1; }
+
+.tx-freq{ font-family:var(--f-mono); font-size:11px; color:var(--amber); letter-spacing:.15em; }
+.tx-title{ font-size:26px; margin-top:14px; text-transform:uppercase; }
+.tx-desc{ margin-top:12px; font-size:14px; color:var(--text-dim); line-height:1.7; max-width:38ch; }
+.tx-tags{ margin-top:26px; display:flex; gap:10px; flex-wrap:wrap; font-family:var(--f-mono); font-size:11px; color:var(--text-faint); }
+.tx-tags span{ border:1px solid var(--line); padding:4px 9px; }
+.tx-arrow{
+  position:absolute; top:36px; right:36px; font-family:var(--f-mono); font-size:20px; color:var(--text-faint);
+  transition: transform .3s var(--ease), color .3s var(--ease);
+}
+.tx-card:hover .tx-arrow{ transform: translate(4px,-4px); color:var(--phosphor); }
+
+/* =========================================================
+   PROCESS — oscilloscope timeline
+   ========================================================= */
+.process{ padding-bottom:130px; }
+.wave-track{
+  position:relative; margin-top:60px; padding-top:40px;
+}
+.wave-line{
+  position:absolute; top:40px; left:0; right:0; height:1px; background: var(--line);
+}
+.wave-steps{
+  display:grid; grid-template-columns: repeat(4,1fr); gap:24px;
+}
+@media (max-width:900px){ .wave-steps{ grid-template-columns:1fr 1fr; } }
+@media (max-width:520px){ .wave-steps{ grid-template-columns:1fr; } }
+
+.wave-step{ position:relative; padding-top:34px; }
+.wave-step .blip{
+  position:absolute; top:34px; left:0; transform:translateY(-50%);
+  width:14px; height:14px; border-radius:50%; background: var(--bg);
+  border:2px solid var(--phosphor); box-shadow:0 0 10px rgba(53,255,160,.6);
+}
+.wave-step .num{ font-family:var(--f-mono); font-size:11px; color:var(--amber); letter-spacing:.15em; }
+.wave-step h3{ font-size:19px; margin-top:14px; text-transform:uppercase; }
+.wave-step p{ margin-top:10px; font-size:13.5px; color:var(--text-dim); line-height:1.7; }
+
+/* =========================================================
+   ABOUT / SIGNAL PHILOSOPHY
+   ========================================================= */
+.about{
+  padding: 120px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line);
+  display:grid; grid-template-columns: 1fr 1fr; gap:80px; align-items:start;
+}
+@media (max-width:860px){ .about{ grid-template-columns:1fr; gap:40px; } }
+
+.about-copy p{ font-size:17px; line-height:1.85; color:var(--text-dim); margin-bottom:22px; }
+.about-copy strong{ color:var(--text); font-weight:500; }
+
+.stat-panel{
+  border:1px solid var(--line); padding:32px; font-family:var(--f-mono);
+}
+.stat-row{ display:flex; justify-content:space-between; padding:16px 0; border-bottom:1px dashed var(--line); font-size:13px; }
+.stat-row:last-child{ border-bottom:none; }
+.stat-row .val{ color: var(--phosphor); font-weight:600; }
+
+/* =========================================================
+   TESTIMONIALS — "transmission logs"
+   ========================================================= */
+.logs{ padding: 120px 0; }
+.log-list{ display:flex; flex-direction:column; }
+.log-item{
+  border-top:1px solid var(--line); padding:34px 0; display:grid;
+  grid-template-columns: 160px 1fr 200px; gap:28px; align-items:start;
+}
+.log-item:last-child{ border-bottom:1px solid var(--line); }
+@media (max-width:760px){ .log-item{ grid-template-columns:1fr; gap:10px; } }
+.log-time{ font-family:var(--f-mono); font-size:12px; color:var(--text-faint); }
+.log-body{ font-size:16px; line-height:1.8; color:var(--text-dim); }
+.log-from{ font-family:var(--f-mono); font-size:12px; color:var(--amber); text-align:right; }
+@media (max-width:760px){ .log-from{ text-align:left; } }
+
+/* =========================================================
+   CONTACT — terminal
+   ========================================================= */
+.contact{ padding:120px 0 160px; }
+.terminal{
+  border:1px solid var(--line); background: var(--bg-panel); margin-top:50px;
+}
+.term-bar{
+  display:flex; align-items:center; gap:8px; padding:12px 16px; border-bottom:1px solid var(--line);
+  font-family:var(--f-mono); font-size:11px; color:var(--text-faint);
+}
+.term-dot{ width:9px; height:9px; border-radius:50%; background:var(--line); }
+.term-body{ padding:32px; font-family:var(--f-mono); font-size:15px; line-height:2; }
+.term-line{ color:var(--text-dim); }
+.term-line .prompt{ color:var(--phosphor); margin-right:10px; }
+
+.term-form{ margin-top:18px; display:flex; flex-direction:column; gap:16px; }
+.term-field{ display:flex; align-items:center; border-bottom:1px solid var(--line); padding-bottom:10px; }
+.term-field .prompt{ color:var(--phosphor); margin-right:10px; }
+.term-field input, .term-field textarea{
+  background:transparent; border:none; outline:none; color:var(--text);
+  font-family:var(--f-mono); font-size:15px; width:100%; resize:none;
+}
+.term-field input::placeholder, .term-field textarea::placeholder{ color:var(--text-faint); }
+
+.term-submit{
+  margin-top:10px; align-self:flex-start; font-family:var(--f-mono); font-size:13px;
+  color:var(--bg); background:var(--phosphor); border:none; padding:14px 26px;
+  letter-spacing:.1em; text-transform:uppercase; cursor:none; position:relative; overflow:hidden;
+  transition: background .25s var(--ease), color .25s var(--ease);
+}
+.term-submit:hover{ background: var(--amber); }
+.term-response{ margin-top:18px; font-family:var(--f-mono); font-size:13px; color:var(--phosphor); min-height:18px; }
+
+/* =========================================================
+   FOOTER
+   ========================================================= */
+footer{
+  border-top:1px solid var(--line); padding:36px 0; font-family:var(--f-mono); font-size:11px;
+  color:var(--text-faint); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px;
+}
+
+/* utility for magnetic elements */
+.magnetic{ display:inline-block; will-change:transform; }
+</style>
+</head>
+<body>
+
+<canvas id="noise-canvas"></canvas>
+<div class="scanlines"></div>
+<div class="vignette"></div>
+<div class="flicker"></div>
+
+<div class="cursor-dot" id="cursorDot"></div>
+<div class="cursor-ring" id="cursorRing"></div>
+
+<header>
+  <div class="logo">STUDIO<span>/</span>NULL</div>
+  <nav>
+    <ul>
+      <li><a href="#work"><span class="ch">CH.01</span>Signal</a></li>
+      <li><a href="#process"><span class="ch">CH.02</span>Process</a></li>
+      <li><a href="#about"><span class="ch">CH.03</span>Freq</a></li>
+      <li><a href="#contact"><span class="ch">CH.04</span>Tune-in</a></li>
+    </ul>
+  </nav>
+  <div class="rec-tag"><span class="rec-dot"></span>LIVE</div>
+</header>
+
+<!-- ================= HERO ================= -->
+<section class="hero">
+  <canvas id="osc-canvas"></canvas>
+  <div class="wrap">
+    <div class="boot-log" id="bootLog"></div>
+    <h1 class="hero-title">
+      <span class="glitch-wrap" data-text="STUDIO NULL" id="glitchTitle">STUDIO NULL</span>
+    </h1>
+    <p class="hero-sub">
+      Biz brendlar bilan kelajak o'rtasidagi <strong>signalni</strong> quramiz — statikada yo'qolib
+      qolmaydigan interfeyslar, harakatlar va hikoyalar. <strong>Har bir loyiha — bir chastota.</strong>
+    </p>
+    <div class="hero-meta">
+      <div>KOORDINATA<span>41.29°N, 69.24°E</span></div>
+      <div>CHASTOTA<span>108.7 MHz</span></div>
+      <div>HOLAT<span class="ok" style="color:var(--phosphor)">QABUL QILINMOQDA</span></div>
+    </div>
+  </div>
+  <div class="scroll-hint"><div class="bar"></div>PASTGA AYLANTIRING</div>
+</section>
+
+<!-- ================= WORK ================= -->
+<section id="work" class="wrap">
+  <div class="sec-head reveal">
+    <div>
+      <div class="eyebrow">Arxiv — uzatilgan signallar</div>
+      <h2>Tanlangan<br>ishlar</h2>
+    </div>
+    <p>To'rtta tanlangan loyiha. Har biri — brend, interfeys va harakat orasidagi muvozanat.</p>
+  </div>
+
+  <div class="grid-work">
+    <div class="tx-card reveal">
+      <div>
+        <div class="tx-freq">TX / 01 — 92.3 MHz</div>
+        <div class="tx-title">Aurum Bank</div>
+        <div class="tx-desc">Raqamli bank uchun to'liq interfeys tizimi — real vaqtli grafiklar va minimal ishonch dizayni.</div>
+      </div>
+      <div class="tx-tags"><span>UI/UX</span><span>Fintech</span><span>Motion</span></div>
+      <div class="tx-arrow">↗</div>
+    </div>
+
+    <div class="tx-card reveal">
+      <div>
+        <div class="tx-freq">TX / 02 — 101.5 MHz</div>
+        <div class="tx-title">Havo Records</div>
+        <div class="tx-desc">Musiqa leybli uchun interaktiv audio-vizual sayt, ovoz to'lqiniga qarab reaksiya beruvchi dizayn.</div>
+      </div>
+      <div class="tx-tags"><span>Web Audio</span><span>Branding</span></div>
+      <div class="tx-arrow">↗</div>
+    </div>
+
+    <div class="tx-card reveal">
+      <div>
+        <div class="tx-freq">TX / 03 — 87.9 MHz</div>
+        <div class="tx-title">Nur Robotics</div>
+        <div class="tx-desc">Sanoat robototexnikasi kompaniyasi uchun 3D konfigurator va texnik hujjatlash platformasi.</div>
+      </div>
+      <div class="tx-tags"><span>3D</span><span>WebGL</span><span>Docs</span></div>
+      <div class="tx-arrow">↗</div>
+    </div>
+
+    <div class="tx-card reveal">
+      <div>
+        <div class="tx-freq">TX / 04 — 96.6 MHz</div>
+        <div class="tx-title">Chaqmoq Delivery</div>
+        <div class="tx-desc">Yetkazib berish ilovasi uchun jonli xarita va buyurtma kuzatish tajribasini qayta loyihalash.</div>
+      </div>
+      <div class="tx-tags"><span>Product</span><span>Maps</span></div>
+      <div class="tx-arrow">↗</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PROCESS ================= -->
+<section id="process" class="wrap process">
+  <div class="sec-head reveal">
+    <div>
+      <div class="eyebrow">Signal yo'nalishi</div>
+      <h2>Ish<br>jarayoni</h2>
+    </div>
+    <p>Har bir loyiha to'rtta bosqichdan o'tadi — statikadan aniq signalgacha.</p>
+  </div>
+
+  <div class="wave-track reveal">
+    <div class="wave-line"></div>
+    <div class="wave-steps">
+      <div class="wave-step"><div class="blip"></div><div class="num">01 — TUNE</div><h3>Tinglash</h3><p>Brend, auditoriya va bozorni chuqur tahlil qilamiz — signal manbasini aniqlaymiz.</p></div>
+      <div class="wave-step"><div class="blip"></div><div class="num">02 — CALIBRATE</div><h3>Konsepsiya</h3><p>Vizual til, struktura va harakat tamoyillarini ishlab chiqamiz.</p></div>
+      <div class="wave-step"><div class="blip"></div><div class="num">03 — BROADCAST</div><h3>Ishlab chiqish</h3><p>Interfeys, animatsiya va kodni bir vaqtda, bir jamoa bilan quramiz.</p></div>
+      <div class="wave-step"><div class="blip"></div><div class="num">04 — RECEIVE</div><h3>Ishga tushirish</h3><p>Sinov, optimallashtirish va real foydalanuvchilar bilan yakuniy sozlash.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ABOUT ================= -->
+<section id="about" class="wrap about">
+  <div class="about-copy reveal">
+    <div class="eyebrow">Chastota / 03</div>
+    <h2 style="margin:18px 0 24px; font-size:clamp(28px,3.4vw,40px); text-transform:uppercase;">Biz nimaga ishonamiz</h2>
+    <p>Har bir yaxshi mahsulot — bu <strong>aniq uzatilgan signal</strong>: shovqin yo'q, ortiqcha bezak yo'q,
+      faqat foydalanuvchiga aniq yetib boradigan g'oya.</p>
+    <p>Biz dizayn va muhandislikni ajratmaymiz. Bizning jamoamizda <strong>har bir animatsiya —
+      funksiya</strong>, har bir piksel — qaror.</p>
+  </div>
+  <div class="stat-panel reveal">
+    <div class="stat-row"><span>Faoliyat yili</span><span class="val">2018 — hozir</span></div>
+    <div class="stat-row"><span>Yakunlangan loyihalar</span><span class="val">126</span></div>
+    <div class="stat-row"><span>Doimiy mijozlar</span><span class="val">34</span></div>
+    <div class="stat-row"><span>Jamoa a'zolari</span><span class="val">17</span></div>
+    <div class="stat-row"><span>O'rtacha reaksiya vaqti</span><span class="val">&lt; 4 soat</span></div>
+  </div>
+</section>
+
+<!-- ================= LOGS / TESTIMONIALS ================= -->
+<section class="wrap logs">
+  <div class="sec-head reveal">
+    <div>
+      <div class="eyebrow">Qabul qilingan xabarlar</div>
+      <h2>Transmissiya<br>jurnali</h2>
+    </div>
+    <p>Mijozlarimizdan kelgan haqiqiy fikrlar — vaqt belgisi bilan.</p>
+  </div>
+  <div class="log-list reveal">
+    <div class="log-item">
+      <div class="log-time">00:14:22</div>
+      <div class="log-body">"Studio Null bizning ilovamizni butunlay boshqa darajaga olib chiqdi. Animatsiyalar
+        shunchaki chiroyli emas — ular foydalanishni osonlashtiradi."</div>
+      <div class="log-from">— A. Karimova, Aurum Bank</div>
+    </div>
+    <div class="log-item">
+      <div class="log-time">02:41:07</div>
+      <div class="log-body">"Ular texnik va ijodiy tomonlarni bir xil darajada tushunishadi. Bu juda kam
+        uchraydi."</div>
+      <div class="log-from">— B. Yusupov, Nur Robotics</div>
+    </div>
+    <div class="log-item">
+      <div class="log-time">05:58:39</div>
+      <div class="log-body">"Loyiha muddatidan oldin, byudjet ichida va kutganimizdan yaxshiroq natija bilan
+        yakunlandi."</div>
+      <div class="log-from">— D. Islomova, Havo Records</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CONTACT ================= -->
+<section id="contact" class="wrap contact">
+  <div class="sec-head reveal" style="border:none; padding-bottom:0;">
+    <div>
+      <div class="eyebrow">Aloqa kanali</div>
+      <h2>Signal<br>yuboring</h2>
+    </div>
+    <p>Loyihangiz haqida gaplashaylik. Terminalga yozing — biz javob beramiz.</p>
+  </div>
+
+  <div class="terminal reveal">
+    <div class="term-bar"><span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>&nbsp;&nbsp;contact@studio-null.tv — 80x24</div>
+    <div class="term-body">
+      <div class="term-line"><span class="prompt">&gt;</span>tizim tayyor. ma'lumotlaringizni kiriting...</div>
+      <form class="term-form" id="termForm">
+        <div class="term-field"><span class="prompt">name:</span><input type="text" placeholder="Ismingiz" required></div>
+        <div class="term-field"><span class="prompt">mail:</span><input type="email" placeholder="email@domen.com" required></div>
+        <div class="term-field"><span class="prompt">msg:&nbsp;</span><textarea rows="2" placeholder="Loyiha haqida qisqacha..." required></textarea></div>
+        <button type="submit" class="term-submit magnetic" id="submitBtn">Uzatish &gt;&gt;</button>
+      </form>
+      <div class="term-response" id="termResponse"></div>
+    </div>
+  </div>
+</section>
+
+<footer class="wrap">
+  <div>© 2026 STUDIO NULL — barcha signallar himoyalangan</div>
+  <div>SAMARQAND · UZBEKISTON · 108.7 MHz</div>
+</footer>
+
+<script>
+/* =========================================================
+   0. UTIL
+   ========================================================= */
+const $  = (s, ctx=document) => ctx.querySelector(s);
+const $$ = (s, ctx=document) => Array.from(ctx.querySelectorAll(s));
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* =========================================================
+   1. CUSTOM CURSOR (lerped follower + magnetic ring)
+   ========================================================= */
+(function cursorSystem(){
+  const dot  = $('#cursorDot');
+  const ring = $('#cursorRing');
+  if(!dot || !ring || window.matchMedia('(pointer:coarse)').matches) return;
+
+  let mouseX = window.innerWidth/2, mouseY = window.innerHeight/2;
+  let ringX = mouseX, ringY = mouseY;
+
+  window.addEventListener('mousemove', e=>{
+    mouseX = e.clientX; mouseY = e.clientY;
+    dot.style.transform = `translate(${mouseX}px, ${mouseY}px) translate(-50%,-50%)`;
+  });
+
+  function raf(){
+    ringX += (mouseX - ringX) * 0.16;
+    ringY += (mouseY - ringY) * 0.16;
+    ring.style.transform = `translate(${ringX}px, ${ringY}px) translate(-50%,-50%)`;
+    requestAnimationFrame(raf);
+  }
+  raf();
+
+  const hoverables = $$('a, button, .tx-card, input, textarea, .magnetic');
+  hoverables.forEach(el=>{
+    el.addEventListener('mouseenter', ()=> ring.classList.add('hover'));
+    el.addEventListener('mouseleave', ()=> ring.classList.remove('hover'));
+  });
+})();
+
+/* =========================================================
+   2. MAGNETIC BUTTONS
+   ========================================================= */
+(function magnetic(){
+  $$('.magnetic').forEach(el=>{
+    el.addEventListener('mousemove', e=>{
+      const r = el.getBoundingClientRect();
+      const x = e.clientX - r.left - r.width/2;
+      const y = e.clientY - r.top - r.height/2;
+      el.style.transform = `translate(${x*0.25}px, ${y*0.35}px)`;
+    });
+    el.addEventListener('mouseleave', ()=>{
+      el.style.transform = 'translate(0,0)';
+      el.style.transition = 'transform .4s var(--ease)';
+      setTimeout(()=> el.style.transition = '', 400);
+    });
+  });
+})();
+
+/* =========================================================
+   3. BOOT SEQUENCE (typed terminal log on load)
+   ========================================================= */
+(function bootSequence(){
+  const el = $('#bootLog');
+  if(!el) return;
+
+  const lines = [
+    'INITIALIZING SIGNAL RECEIVER...',
+    'CHASTOTA SKANERLANMOQDA \u2014 108.7 MHz',
+    'ULANISH: XAVFSIZ',
+    'STUDIO_NULL.SYS YUKLANDI [OK]'
+  ];
+
+  let li = 0, ci = 0;
+  el.innerHTML = '';
+
+  function typeLine(){
+    if(li >= lines.length){
+      el.innerHTML += '<span class="cursor-blink"></span>';
+      return;
+    }
+    const current = lines[li];
+    const isLast = li === lines.length - 1;
+    if(ci === 0) el.innerHTML += `<div class="${isLast ? 'ok' : ''}"></div>`;
+
+    const rows = el.querySelectorAll('div');
+    const row = rows[rows.length - 1];
+    row.textContent = current.slice(0, ci+1);
+    ci++;
+
+    if(ci <= current.length){
+      setTimeout(typeLine, reduceMotion ? 0 : 14 + Math.random()*22);
+    } else {
+      li++; ci = 0;
+      setTimeout(typeLine, reduceMotion ? 0 : 160);
+    }
+  }
+  typeLine();
+
+  // trigger the title glitch once boot log roughly finishes
+  setTimeout(()=>{
+    const t = $('#glitchTitle');
+    if(!t || reduceMotion) return;
+    t.classList.add('glitching');
+    setTimeout(()=> t.classList.remove('glitching'), 700);
+  }, 900);
+})();
+
+/* =========================================================
+   4. RANDOM TITLE GLITCH ON INTERVAL (idle ambient effect)
+   ========================================================= */
+(function ambientGlitch(){
+  if(reduceMotion) return;
+  const t = $('#glitchTitle');
+  if(!t) return;
+  setInterval(()=>{
+    if(Math.random() > 0.72){
+      t.classList.add('glitching');
+      setTimeout(()=> t.classList.remove('glitching'), 400);
+    }
+  }, 3200);
+})();
+
+/* =========================================================
+   5. SCROLL REVEAL (IntersectionObserver)
+   ========================================================= */
+(function scrollReveal(){
+  const items = $$('.reveal');
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(entry=>{
+      if(entry.isIntersecting){
+        entry.target.classList.add('in');
+        io.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.15, rootMargin: '0px 0px -60px 0px' });
+  items.forEach(el=> io.observe(el));
+})();
+
+/* =========================================================
+   6. NOISE / GRAIN CANVAS
+   ========================================================= */
+(function grain(){
+  const canvas = $('#noise-canvas');
+  const ctx = canvas.getContext('2d');
+  let w, h;
+
+  function resize(){
+    w = canvas.width = window.innerWidth;
+    h = canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  const frame = document.createElement('canvas');
+  frame.width = 128; frame.height = 128;
+  const fctx = frame.getContext('2d');
+
+  function draw(){
+    const idata = fctx.createImageData(128,128);
+    const buffer = idata.data;
+    for(let i=0; i<buffer.length; i+=4){
+      const v = Math.random()*255;
+      buffer[i] = buffer[i+1] = buffer[i+2] = v;
+      buffer[i+3] = 22;
+    }
+    fctx.putImageData(idata, 0, 0);
+    ctx.clearRect(0,0,w,h);
+    const pattern = ctx.createPattern(frame, 'repeat');
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0,0,w,h);
+    if(!reduceMotion) requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+/* =========================================================
+   7. OSCILLOSCOPE — hero canvas reacting to mouse
+   ========================================================= */
+(function oscilloscope(){
+  const canvas = $('#osc-canvas');
+  if(!canvas) return;
+  const ctx = canvas.getContext('2d');
+  let w, h, t = 0;
+  let targetAmp = 26, amp = 26;
+
+  function resize(){
+    const rect = canvas.getBoundingClientRect();
+    w = canvas.width = rect.width;
+    h = canvas.height = rect.height;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  window.addEventListener('mousemove', e=>{
+    const norm = Math.min(1, Math.max(0, e.clientY / window.innerHeight));
+    targetAmp = 14 + norm * 60;
+  });
+
+  function draw(){
+    ctx.clearRect(0,0,w,h);
+    amp += (targetAmp - amp) * 0.06;
+
+    // grid
+    ctx.strokeStyle = 'rgba(53,255,160,0.08)';
+    ctx.lineWidth = 1;
+    for(let x=0; x<w; x+=32){ ctx.beginPath(); ctx.moveTo(x,0); ctx.lineTo(x,h); ctx.stroke(); }
+    for(let y=0; y<h; y+=32){ ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
+
+    // waveform 1 (phosphor)
+    ctx.beginPath();
+    ctx.strokeStyle = '#35ffa0';
+    ctx.lineWidth = 2;
+    ctx.shadowBlur = 12;
+    ctx.shadowColor = '#35ffa0';
+    for(let x=0; x<=w; x+=4){
+      const y = h/2 + Math.sin(x*0.02 + t) * amp * Math.sin(t*0.4);
+      x===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+
+    // waveform 2 (amber, phase-shifted)
+    ctx.beginPath();
+    ctx.strokeStyle = 'rgba(255,176,0,0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.shadowColor = '#ffb000';
+    ctx.shadowBlur = 8;
+    for(let x=0; x<=w; x+=4){
+      const y = h/2 + Math.sin(x*0.03 - t*1.4) * (amp*0.6);
+      x===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    t += 0.02;
+    if(!reduceMotion) requestAnimationFrame(draw);
+  }
+  draw();
+})();
+
+/* =========================================================
+   8. CARD TILT (3D perspective on mousemove)
+   ========================================================= */
+(function tiltCards(){
+  if(reduceMotion) return;
+  $$('.tx-card').forEach(card=>{
+    card.style.transformStyle = 'preserve-3d';
+    card.addEventListener('mousemove', e=>{
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width - 0.5;
+      const py = (e.clientY - r.top) / r.height - 0.5;
+      card.style.transform = `perspective(800px) rotateX(${py * -6}deg) rotateY(${px * 8}deg) translateZ(6px)`;
+    });
+    card.addEventListener('mouseleave', ()=>{
+      card.style.transition = 'transform .5s var(--ease)';
+      card.style.transform = 'perspective(800px) rotateX(0) rotateY(0)';
+      setTimeout(()=> card.style.transition = '', 500);
+    });
+  });
+})();
+
+/* =========================================================
+   9. TERMINAL CONTACT FORM (fake transmission response)
+   ========================================================= */
+(function termForm(){
+  const form = $('#termForm');
+  const response = $('#termResponse');
+  if(!form) return;
+
+  form.addEventListener('submit', e=>{
+    e.preventDefault();
+    const btn = $('#submitBtn');
+    btn.textContent = 'UZATILMOQDA...';
+    response.textContent = '';
+
+    let dots = 0;
+    const iv = setInterval(()=>{
+      dots = (dots+1) % 4;
+      response.textContent = 'SIGNAL YUBORILMOQDA' + '.'.repeat(dots);
+    }, 220);
+
+    setTimeout(()=>{
+      clearInterval(iv);
+      btn.textContent = 'Uzatish >>';
+      response.textContent = '> SIGNAL QABUL QILINDI. Tez orada javob beramiz.';
+      form.reset();
+    }, 1600);
+  });
+})();
+
+/* =========================================================
+   10. PARALLAX ON SCROLL FOR HERO TITLE
+   ========================================================= */
+(function parallaxHero(){
+  if(reduceMotion) return;
+  const title = $('.hero-title');
+  const sub = $('.hero-sub');
+  window.addEventListener('scroll', ()=>{
+    const y = window.scrollY;
+    if(title) title.style.transform = `translateY(${y*0.15}px)`;
+    if(sub) sub.style.opacity = Math.max(0, 1 - y/500);
+  }, { passive:true });
+})();
+
+</script>
+</body>
+</html>

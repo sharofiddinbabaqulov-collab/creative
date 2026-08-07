@@ -1,0 +1,28 @@
+/* // class Sana10{
+//     constructor(h2){
+//         this.son = 0
+//         this.h2 = h2
+//     }
+//     inc(){
+//         this.son+=10
+//         this.h2.textContent = this.son
+//     }   
+//     dec(){
+//         this.son-=10 
+//         this.h2.textContent = this.son
+//     }
+
+
+// }
+// const elh2 = document.querySelector('h2')
+// let sana = new Sana10(elh2)
+
+// const elinc = document.querySelector('.inc')
+// const eldec = document.querySelector('.dec')
+
+// elinc.addEventListener('click', function(){
+//     sana.inc()
+// })
+// eldec.addEventListener('click', function(){
+//     sana.dec()
+// }) */
